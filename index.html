@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FAF6F0">
+<meta name="description" content="ピックルボールのダブルス練習用。人数とコート数から、ローテーションの組み合わせを作ります。">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ローテーション">
+<title>ピックルボール ローテーション</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============ 設定画面 ============ -->
+<section id="setup" class="screen" hidden>
+  <header class="bar">
+    <div class="title"><span class="title-sub">Pickleball</span>ローテーション</div>
+    <button id="setupBack" class="text-btn" type="button" hidden>戻る</button>
+  </header>
+  <div class="setup-body">
+    <div class="card">
+      <h2>参加人数</h2>
+      <div id="nGrid" class="grid n-grid"></div>
+    </div>
+    <div class="card">
+      <h2>コート数</h2>
+      <div id="cGrid" class="grid c-grid"></div>
+    </div>
+    <div id="setupInfo" class="info"></div>
+  </div>
+  <footer class="bar-bottom">
+    <button id="startBtn" class="primary" type="button">スタート</button>
+  </footer>
+</section>
+
+<!-- ============ 試合画面 ============ -->
+<section id="game" class="screen" hidden>
+  <header class="bar">
+    <div class="round"><small>第</small><span id="roundNo">1</span><small>試合</small></div>
+    <div id="gameMeta" class="meta"></div>
+    <button id="menuBtn" class="icon-btn" type="button" aria-label="メニュー">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+  </header>
+  <main id="courts" class="courts"></main>
+  <section class="rest">
+    <span class="label">休憩</span>
+    <div id="restList" class="rest-list"></div>
+  </section>
+  <div id="gameWarn" class="warn" hidden></div>
+  <footer class="bar-bottom">
+    <button id="undoBtn" class="sub" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>戻す
+    </button>
+    <button id="membersBtn" class="sub" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 5.5 5"/></svg>メンバー
+    </button>
+    <button id="nextBtn" class="primary" type="button">試合終了</button>
+  </footer>
+</section>
+
+<!-- ============ メンバー（途中参加・離脱） ============ -->
+<div id="membersSheet" class="sheet" hidden>
+  <div class="sheet-panel">
+    <div class="sheet-head">
+      <h2>メンバー</h2>
+      <button id="membersDone" class="pill" type="button">完了</button>
+    </div>
+    <div class="sheet-body">
+      <p class="hint">番号をタップすると「離脱」と「復帰」が切り替わります。変更は<b>次の試合から</b>反映されます。</p>
+      <div id="memberCount" class="count"></div>
+      <div id="memberGrid" class="grid m-grid"></div>
+      <button id="addMember" class="add" type="button">＋ 参加者を追加</button>
+      <h3>コート数</h3>
+      <div id="memberCourts" class="grid c-grid"></div>
+      <div id="memberInfo" class="info"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ メニュー ============ -->
+<div id="menuSheet" class="sheet" hidden>
+  <div class="sheet-panel small">
+    <button id="newSession" class="menu-item" type="button">
+      <b>新しく始める</b>
+      <span>人数・コート数を設定し直します。スタートすると今の記録は消えます。</span>
+    </button>
+    <button id="menuClose" class="menu-item close" type="button">閉じる</button>
+  </div>
+</div>
+
+<script src="scheduler.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
