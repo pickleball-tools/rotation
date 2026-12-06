@@ -21,7 +21,8 @@
    * 保存するのは今の練習会1回分だけ。新しく始めると上書きされ、前の記録は消える。
    */
   let state = load();
-  const setup = { n: 12, c: 2 };
+  const DEFAULT_N = 5, DEFAULT_C = 1; // 設定画面を開いたときの初期値（常にこの値から始める）
+  const setup = { n: DEFAULT_N, c: DEFAULT_C };
   let justAdded = null;
 
   function load() {
@@ -45,10 +46,8 @@
 
   /* ---------- 設定画面 ---------- */
   function openSetup() {
-    if (state) {
-      setup.n = Math.min(MAX_N, Math.max(MIN_N, activePlayers().length));
-      setup.c = state.courts;
-    }
+    setup.n = DEFAULT_N;
+    setup.c = DEFAULT_C;
     $('setupBack').hidden = !state;
     renderSetup();
     show('setup');
