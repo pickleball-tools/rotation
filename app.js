@@ -83,12 +83,15 @@
     </div>`;
   }
 
-  function renderSetup() {
+  // 参加人数のプルダウン（5〜20人）
+  (function buildNSelect() {
     let html = '';
-    for (let n = MIN_N; n <= MAX_N; n++) {
-      html += `<button class="opt${n === setup.n ? ' on' : ''}" data-n="${n}" type="button">${n}<small>人</small></button>`;
-    }
-    $('nGrid').innerHTML = html;
+    for (let n = MIN_N; n <= MAX_N; n++) html += `<option value="${n}">${n}人</option>`;
+    $('nSelect').innerHTML = html;
+  })();
+
+  function renderSetup() {
+    $('nSelect').value = String(setup.n);
     $('cGrid').innerHTML = courtButtons(setup.c, setup.n);
     const w = courtShortage(setup.n, setup.c);
     let info = w ? warnHtml(w) : summaryHtml(setup.n, setup.c);
@@ -97,10 +100,8 @@
     $('startBtn').disabled = !!w;
   }
 
-  $('nGrid').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-n]');
-    if (!b) return;
-    setup.n = +b.dataset.n;
+  $('nSelect').addEventListener('change', (e) => {
+    setup.n = +e.target.value;
     renderSetup();
   });
   $('cGrid').addEventListener('click', (e) => {

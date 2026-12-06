@@ -1,6 +1,6 @@
 // オフラインでも動くように、アプリのファイルをキャッシュする。
 // ファイルを更新して公開するときは VERSION を上げること。
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = 'pb-rotation-' + VERSION;
 const FILES = [
   './',
