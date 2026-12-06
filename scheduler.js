@@ -150,6 +150,17 @@
     const active = players.filter((p) => p.active);
     const C = usableCourts(active.length, courts);
     if (C < 1) return null;
+
+    // 第1試合は番号順にそのまま並べる（A: 1・2 対 3・4、B: 5・6 対 7・8 …、残りは休憩）
+    if (rounds.length === 0) {
+      const ids = active.map((p) => p.id).sort((a, b) => a - b);
+      const first = [];
+      for (let c = 0; c < C; c++) {
+        first.push({ top: [ids[4 * c], ids[4 * c + 1]], bottom: [ids[4 * c + 2], ids[4 * c + 3]] });
+      }
+      return { courts: first, rest: ids.slice(C * 4) };
+    }
+
     const h = buildHistory(rounds);
 
     // 一人ひとりの出場状況
