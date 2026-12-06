@@ -1,6 +1,6 @@
 // オフラインでも動くように、アプリのファイルをキャッシュする。
 // ファイルを更新して公開するときは VERSION を上げること。
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = 'pb-rotation-' + VERSION;
 const FILES = [
   './',
@@ -15,7 +15,12 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // ブラウザのHTTPキャッシュ（GitHub Pagesは最大10分）を通さず、必ずサーバーから取得する
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -29,10 +34,15 @@ self.addEventListener('activate', (e) => {
 // ネットにつながれば最新を取り、つながらなければキャッシュを使う
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  const sameOrigin = new URL(e.request.url).origin === location.origin;
+  // 自分のファイルは毎回サーバーに更新を確認する（古いHTTPキャッシュを使わない）
+  const req = sameOrigin ? new Request(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }) : e.request;
   e.respondWith(
-    fetch(e.request)
+    fetch(req)
       .then((res) => {
-        if (res.ok && new URL(e.request.url).origin === location.origin) {
+        // ページを開く通信でリダイレクトされた応答はそのまま返せないので、転送先へ案内し直す
+        if (res.redirected && e.request.mode === 'navigate') return Response.redirect(res.url, 302);
+        if (res.ok && sameOrigin) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(e.request, copy));
         }

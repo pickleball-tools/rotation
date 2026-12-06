@@ -265,6 +265,21 @@
   if (state) { renderGame(false); show('game'); } else { openSetup(); }
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+    // 新しい版が届いたら自動で再読み込みする（進行状況は保存済みなので消えない）
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return; // 初回インストール時は再読み込みしない
+      reloading = true;
+      location.reload();
+    });
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+        // ホーム画面のアプリは開きっぱなしになりやすいので、前面に戻ったときにも更新を確認する
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') reg.update().catch(() => {});
+        });
+      }).catch(() => {});
+    });
   }
 })();
