@@ -35,10 +35,15 @@ button:disabled { cursor: default; opacity: .38; }
 [hidden] { display: none !important; }
 
 .screen {
-  height: 100vh; height: 100dvh;
+  /* svh = ブラウザのツールバーが出ているときの高さ。常に画面内に収まるようにする */
+  height: 100vh; height: 100svh;
   display: flex; flex-direction: column;
-  padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
+  /* 下端はナビゲーションバー等に隠れないよう最低16pxあける */
+  padding: var(--safe-t) var(--safe-r) max(var(--safe-b), 16px) var(--safe-l);
 }
+/* 設定画面は内容の高さに合わせ、スタートボタンを説明文のすぐ下に置く */
+#setup { height: auto; min-height: 0; max-height: 100vh; max-height: 100svh; }
+#setup .setup-body { flex: 0 1 auto; }
 
 /* ===== 上下のバー ===== */
 .bar { flex: none; height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 16px; }
