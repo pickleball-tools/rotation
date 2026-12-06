@@ -17,12 +17,16 @@
    *   nextId: 次に追加する番号,
    *   players: [{ id, active, joinedAt, leftAt?, prevJoinedAt? }],
    *   rounds:  [{ courts: [{ top: [a,b], bottom: [c,d] }], rest: [...] }]   最後が表示中の試合
+   *   timerMin: 試合時間（分）。0 = タイマーなし
+   *   timer: { status: 'idle'|'run'|'pause'|'up', endAt: 終了予定時刻(ms, 計測中のみ), remain: 残り(ms, 計測中以外) }
    * }
    * 保存するのは今の練習会1回分だけ。新しく始めると上書きされ、前の記録は消える。
    */
   let state = load();
-  const DEFAULT_N = 5, DEFAULT_C = 1; // 設定画面を開いたときの初期値（常にこの値から始める）
-  const setup = { n: DEFAULT_N, c: DEFAULT_C };
+  // 設定画面を開いたときの初期値（常にこの値から始める）。試合時間は 0 = タイマーなし
+  const DEFAULT_N = 5, DEFAULT_C = 1, DEFAULT_T = 0;
+  const MAX_T = 10;
+  const setup = { n: DEFAULT_N, c: DEFAULT_C, t: DEFAULT_T };
   let justAdded = null;
 
   function load() {
@@ -48,6 +52,7 @@
   function openSetup() {
     setup.n = DEFAULT_N;
     setup.c = DEFAULT_C;
+    setup.t = DEFAULT_T;
     $('setupBack').hidden = !state;
     renderSetup();
     show('setup');
@@ -87,10 +92,16 @@
     let html = '';
     for (let n = MIN_N; n <= MAX_N; n++) html += `<option value="${n}">${n}人</option>`;
     $('nSelect').innerHTML = html;
+    // 試合時間のプルダウン（なし・1〜10分）。設定画面とメニューの両方で使う
+    let t = '<option value="0">なし</option>';
+    for (let m = 1; m <= MAX_T; m++) t += `<option value="${m}">${m}分</option>`;
+    $('tSelect').innerHTML = t;
+    $('menuTSelect').innerHTML = t;
   })();
 
   function renderSetup() {
     $('nSelect').value = String(setup.n);
+    $('tSelect').value = String(setup.t);
     $('cGrid').innerHTML = courtButtons(setup.c, setup.n);
     const w = courtShortage(setup.n, setup.c);
     let info = w ? warnHtml(w) : summaryHtml(setup.n, setup.c);
@@ -103,6 +114,7 @@
     setup.n = +e.target.value;
     renderSetup();
   });
+  $('tSelect').addEventListener('change', (e) => { setup.t = +e.target.value; });
   $('cGrid').addEventListener('click', (e) => {
     const b = e.target.closest('[data-c]');
     if (!b) return;
@@ -122,8 +134,9 @@
     const players = [];
     for (let i = 1; i <= setup.n; i++) players.push({ id: i, active: true, joinedAt: 0 });
     // 前の記録はここで丸ごと置き換える（確認なし）
-    state = { v: 1, courts: setup.c, nextId: setup.n + 1, players, rounds: [] };
+    state = { v: 1, courts: setup.c, nextId: setup.n + 1, players, rounds: [], timerMin: setup.t };
     state.rounds.push(S.generateRound(state.players, state.rounds, state.courts));
+    resetTimer();
     save();
     renderGame(true);
     show('game');
@@ -163,22 +176,27 @@
     if (w) $('gameWarn').innerHTML = warnInner(w);
     $('nextBtn').disabled = !!w;
     $('undoBtn').disabled = state.rounds.length <= 1;
+    renderTimer();
   }
 
-  $('nextBtn').addEventListener('click', () => {
-    if (courtShortage(activePlayers().length, state.courts)) return;
+  function goNext() {
+    if (courtShortage(activePlayers().length, state.courts)) return false;
     const r = S.generateRound(state.players, state.rounds, state.courts);
-    if (!r) return;
+    if (!r) return false;
     state.rounds.push(r);
     justAdded = null;
+    resetTimer(); // 組み合わせが変わったらタイマーは待機に戻す（自動では開始しない）
     save();
     renderGame(true);
-  });
+    return true;
+  }
+  $('nextBtn').addEventListener('click', goNext);
 
   // 1つ前に戻す：試合の結果だけを戻す（メンバーの変更はそのまま）
   $('undoBtn').addEventListener('click', () => {
     if (state.rounds.length <= 1) return;
     state.rounds.pop();
+    resetTimer();
     save();
     renderGame(true);
   });
@@ -255,14 +273,190 @@
     renderMembers();
   });
 
+  /* ---------- 試合タイマー ---------- */
+  const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>';
+  const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/></svg>';
+  const ICON_BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+  const LAST_MS = 60 * 1000; // 残りこの時間を切ったら色を変える
+  let tickId = null;
+  let audioCtx = null;
+  let wakeLock = null;
+
+  const timerOn = () => !!(state && state.timerMin > 0);
+  const totalMs = () => state.timerMin * 60 * 1000;
+
+  function resetTimer() {
+    state.timer = { status: 'idle', remain: (state.timerMin || 0) * 60 * 1000 };
+    $('upModal').hidden = true;
+    stopTick();
+    releaseWakeLock();
+  }
+
+  function remainMs() {
+    const t = state.timer;
+    if (!t) return 0;
+    return t.status === 'run' ? Math.max(0, t.endAt - Date.now()) : t.remain;
+  }
+
+  function fmt(ms) {
+    const s = Math.ceil(ms / 1000);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  function renderTimer() {
+    const on = timerOn();
+    const btn = $('timerBtn');
+    btn.hidden = !on;
+    $('timerBar').hidden = !on;
+    btn.closest('.bar').classList.toggle('has-timer', on);
+    if (!on) return;
+    if (!state.timer) resetTimer();
+    const t = state.timer;
+    const ms = remainMs();
+    const last = ms <= LAST_MS && t.status !== 'idle';
+    btn.className = 'timer' + (t.status === 'idle' ? '' : ' ' + t.status) + (last && t.status !== 'up' ? ' last' : '');
+    const icon = t.status === 'idle' ? ICON_PLAY : t.status === 'pause' ? ICON_PAUSE : t.status === 'up' ? ICON_BELL : '';
+    btn.innerHTML = `${icon}<span class="t">${fmt(ms)}</span>`;
+    $('timerBar').classList.toggle('last', last);
+    $('timerBar').firstElementChild.style.width = (totalMs() ? (ms / totalMs()) * 100 : 0) + '%';
+  }
+
+  function startTick() {
+    stopTick();
+    tickId = setInterval(onTick, 250);
+  }
+  function stopTick() {
+    if (tickId) { clearInterval(tickId); tickId = null; }
+  }
+  function onTick() {
+    if (!state || !state.timer || state.timer.status !== 'run') { stopTick(); return; }
+    if (state.timer.endAt <= Date.now()) timeUp(true);
+    else renderTimer();
+  }
+
+  function timeUp(alert) {
+    state.timer = { status: 'up', remain: 0 };
+    save();
+    stopTick();
+    releaseWakeLock();
+    renderTimer();
+    $('upText').textContent = `第${state.rounds.length}試合の時間（${state.timerMin}分）が終わりました`;
+    $('upModal').hidden = false;
+    if (alert) {
+      beep();
+      if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
+    }
+  }
+
+  // タイムアップの音（ピピピッ×3）。iPhoneは最初のタップで音を出せる状態にしておく必要がある
+  function unlockAudio() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) { /* 音が出せなくても続行 */ }
+  }
+  function beep() {
+    if (!audioCtx) return;
+    try {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      for (let set = 0; set < 3; set++) {
+        for (let i = 0; i < 3; i++) {
+          const at = now + set * 0.9 + i * 0.16;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'square';
+          osc.frequency.value = 1760;
+          gain.gain.setValueAtTime(0.0001, at);
+          gain.gain.exponentialRampToValueAtTime(0.35, at + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.11);
+          osc.connect(gain).connect(audioCtx.destination);
+          osc.start(at);
+          osc.stop(at + 0.12);
+        }
+      }
+    } catch (e) { /* 音が出せなくても続行 */ }
+  }
+
+  // 計測中だけ画面を消さない
+  async function requestWakeLock() {
+    try {
+      if (!('wakeLock' in navigator) || wakeLock || document.visibilityState !== 'visible') return;
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } catch (e) { wakeLock = null; }
+  }
+  function releaseWakeLock() {
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  }
+
+  $('timerBtn').addEventListener('click', () => {
+    unlockAudio();
+    const t = state.timer;
+    if (t.status === 'idle' || t.status === 'pause') {
+      if (t.remain <= 0) return;
+      state.timer = { status: 'run', endAt: Date.now() + t.remain };
+      requestWakeLock();
+      startTick();
+    } else if (t.status === 'run') {
+      state.timer = { status: 'pause', remain: Math.max(0, t.endAt - Date.now()) };
+      stopTick();
+      releaseWakeLock();
+    } else if (t.status === 'up') {
+      resetTimer(); // 終了表示をタップしたら、同じ時間でもう一度計れる状態に戻す
+    }
+    save();
+    renderTimer();
+  });
+
+  $('upNext').addEventListener('click', () => { if (!goNext()) $('upModal').hidden = true; });
+  $('upClose').addEventListener('click', () => { $('upModal').hidden = true; });
+
+  // 画面が消えた・アプリを切り替えた後に戻ってきたとき：残り時間を計算し直す
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !timerOn() || !state.timer) return;
+    if (state.timer.status === 'run') {
+      if (state.timer.endAt <= Date.now()) timeUp(true);
+      else { requestWakeLock(); startTick(); renderTimer(); }
+    }
+  });
+
   /* ---------- メニュー ---------- */
-  $('menuBtn').addEventListener('click', () => { $('menuSheet').hidden = false; });
+  $('menuBtn').addEventListener('click', () => {
+    $('menuTSelect').value = String(state.timerMin || 0);
+    $('timerReset').hidden = !timerOn();
+    $('menuSheet').hidden = false;
+  });
+  $('menuTSelect').addEventListener('change', (e) => {
+    state.timerMin = +e.target.value; // 試合の途中でも変えられる。記録は消さない
+    resetTimer();
+    save();
+    renderTimer();
+    $('timerReset').hidden = !timerOn();
+  });
+  $('timerReset').addEventListener('click', () => {
+    resetTimer();
+    save();
+    renderTimer();
+    $('menuSheet').hidden = true;
+  });
   $('menuClose').addEventListener('click', () => { $('menuSheet').hidden = true; });
   $('menuSheet').addEventListener('click', (e) => { if (e.target === $('menuSheet')) $('menuSheet').hidden = true; });
   $('newSession').addEventListener('click', () => { $('menuSheet').hidden = true; openSetup(); });
 
   /* ---------- 起動 ---------- */
-  if (state) { renderGame(false); show('game'); } else { openSetup(); }
+  if (state) {
+    if (state.timerMin === undefined) state.timerMin = 0; // タイマー追加前に保存された記録
+    renderGame(false);
+    show('game');
+    // 計測中に閉じた・再読み込みした場合は続きから
+    if (timerOn() && state.timer && state.timer.status === 'run') {
+      if (state.timer.endAt <= Date.now()) timeUp(false);
+      else { requestWakeLock(); startTick(); }
+    }
+  } else { openSetup(); }
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     // 新しい版が届いたら自動で再読み込みする（進行状況は保存済みなので消えない）

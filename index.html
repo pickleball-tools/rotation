@@ -34,6 +34,12 @@
       <h2>コート数</h2>
       <div id="cGrid" class="grid c-grid"></div>
     </div>
+    <div class="card">
+      <h2><label for="tSelect">試合時間（タイマー）</label></h2>
+      <div class="select-wrap">
+        <select id="tSelect" class="select t-select"></select>
+      </div>
+    </div>
     <div id="setupInfo" class="info"></div>
   </div>
   <footer class="bar-bottom">
@@ -46,10 +52,12 @@
   <header class="bar">
     <div class="round"><small>第</small><span id="roundNo">1</span><small>試合</small></div>
     <div id="gameMeta" class="meta"></div>
+    <button id="timerBtn" class="timer" type="button" hidden aria-label="タイマー（タップで開始・一時停止）"></button>
     <button id="menuBtn" class="icon-btn" type="button" aria-label="メニュー">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
   </header>
+  <div id="timerBar" class="progress" hidden><i></i></div>
   <main id="courts" class="courts"></main>
   <section class="rest">
     <span class="label">休憩</span>
@@ -89,11 +97,29 @@
 <!-- ============ メニュー ============ -->
 <div id="menuSheet" class="sheet" hidden>
   <div class="sheet-panel small">
+    <div class="menu-row">
+      <label for="menuTSelect"><b>試合時間</b></label>
+      <div class="select-wrap"><select id="menuTSelect" class="select t-select"></select></div>
+    </div>
+    <button id="timerReset" class="menu-item" type="button">
+      <b>タイマーをリセット</b>
+      <span>計測をやめて、試合時間に戻します。</span>
+    </button>
     <button id="newSession" class="menu-item" type="button">
       <b>新しく始める</b>
       <span>人数・コート数を設定し直します。スタートすると今の記録は消えます。</span>
     </button>
     <button id="menuClose" class="menu-item close" type="button">閉じる</button>
+  </div>
+</div>
+
+<!-- ============ タイムアップ ============ -->
+<div id="upModal" class="upmodal" hidden>
+  <div class="upcard" role="alertdialog" aria-labelledby="upTitle">
+    <div id="upTitle" class="big">タイムアップ</div>
+    <div id="upText" class="sub2"></div>
+    <button id="upNext" class="primary" type="button">次の試合へ</button>
+    <button id="upClose" class="ghost" type="button">閉じる</button>
   </div>
 </div>
 
