@@ -127,7 +127,7 @@
     setup.c = +b.dataset.fix;
     renderSetup();
   });
-  $('setupBack').addEventListener('click', () => { renderGame(false); show('game'); });
+  $('setupBack').addEventListener('click', () => resumeGame());
 
   $('startBtn').addEventListener('click', () => {
     if (courtShortage(setup.n, setup.c)) return;
@@ -478,16 +478,29 @@
   $('newSession').addEventListener('click', () => { $('menuSheet').hidden = true; openSetup(); });
 
   /* ---------- 起動 ---------- */
-  if (state) {
-    if (state.timerMin === undefined) state.timerMin = 0; // タイマー追加前に保存された記録
+  // 保存してある試合の続きを表示する（計測中だったタイマーも続きから）
+  function resumeGame() {
     renderGame(false);
     show('game');
-    // 計測中に閉じた・再読み込みした場合は続きから
     if (timerOn() && state.timer && state.timer.status === 'run') {
       if (state.timer.endAt <= Date.now()) timeUp(false);
       else { requestWakeLock(); startTick(); }
     }
-  } else { openSetup(); }
+  }
+
+  // アプリを終了（スワイプで停止）してから起動したときは「新しく始める」の画面から始める。
+  // 再読み込み（新しい版への自動更新など）のときは試合の続きを表示する。
+  // sessionStorage はアプリを開いている間だけ残り、終了すると消えるので、これで見分ける。
+  const OPEN_KEY = 'pb-rotation-open';
+  let reopened = false;
+  try {
+    reopened = sessionStorage.getItem(OPEN_KEY) === '1';
+    sessionStorage.setItem(OPEN_KEY, '1');
+  } catch (e) { /* 使えないときは終了後の起動として扱う */ }
+
+  if (state && state.timerMin === undefined) state.timerMin = 0; // タイマー追加前に保存された記録
+  if (state && reopened) resumeGame();
+  else openSetup(); // 前の記録は「スタート」を押すまで残る（「戻る」で続きに戻れる）
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     // 新しい版が届いたら自動で再読み込みする（進行状況は保存済みなので消えない）
