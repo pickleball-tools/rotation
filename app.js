@@ -341,7 +341,6 @@
     save();
     stopTick();
     renderTimer();
-    $('upText').textContent = `第${state.rounds.length}試合の時間（${state.timerMin}分）が終わりました`;
     $('upModal').hidden = false;
     if (alert) startAlarm();
     else releaseWakeLock();
