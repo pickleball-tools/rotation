@@ -347,12 +347,19 @@
   }
 
   // タイムアップのお知らせ：止める操作（閉じる・次の試合へ・タイマーをタップ・リセット）をするまで繰り返す
+  // 気づかない場合に備えて、小さい音から1回ごとに少しずつ大きくし、上限で止める（約15秒で上限）
   const ALARM_INTERVAL = 1000;
+  const VOL_START = 0.1;   // 最初の大きさ
+  const VOL_MAX = 0.9;     // 上限（1.0 を超えると音が割れるので手前で止める）
+  const VOL_RAMP_RINGS = 15; // 上限に届くまでの回数
+  const VOL_STEP = Math.pow(VOL_MAX / VOL_START, 1 / (VOL_RAMP_RINGS - 1));
   function startAlarm() {
     stopAlarm();
     requestWakeLock(); // 鳴っている間に画面が消えると音も止まるので、画面を消さない
+    let vol = VOL_START;
     const ring = () => {
-      beep();
+      beep(vol);
+      vol = Math.min(VOL_MAX, vol * VOL_STEP);
       if (navigator.vibrate) navigator.vibrate([150, 80, 150, 80, 150]);
     };
     ring();
@@ -372,7 +379,7 @@
       if (audioCtx.state === 'suspended') audioCtx.resume();
     } catch (e) { /* 音が出せなくても続行 */ }
   }
-  function beep() {
+  function beep(vol) {
     if (!audioCtx) return;
     try {
       if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -384,7 +391,7 @@
         osc.type = 'square';
         osc.frequency.value = 1760;
         gain.gain.setValueAtTime(0.0001, at);
-        gain.gain.exponentialRampToValueAtTime(0.35, at + 0.01);
+        gain.gain.exponentialRampToValueAtTime(vol, at + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.11);
         osc.connect(gain).connect(audioCtx.destination);
         osc.start(at);
