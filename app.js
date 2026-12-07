@@ -281,6 +281,7 @@
   let tickId = null;
   let audioCtx = null;
   let wakeLock = null;
+  let alarmId = null;
 
   const timerOn = () => !!(state && state.timerMin > 0);
   const totalMs = () => state.timerMin * 60 * 1000;
@@ -289,6 +290,7 @@
     state.timer = { status: 'idle', remain: (state.timerMin || 0) * 60 * 1000 };
     $('upModal').hidden = true;
     stopTick();
+    stopAlarm();
     releaseWakeLock();
   }
 
@@ -338,17 +340,31 @@
     state.timer = { status: 'up', remain: 0 };
     save();
     stopTick();
-    releaseWakeLock();
     renderTimer();
     $('upText').textContent = `第${state.rounds.length}試合の時間（${state.timerMin}分）が終わりました`;
     $('upModal').hidden = false;
-    if (alert) {
-      beep();
-      if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
-    }
+    if (alert) startAlarm();
+    else releaseWakeLock();
   }
 
-  // タイムアップの音（ピピピッ×3）。iPhoneは最初のタップで音を出せる状態にしておく必要がある
+  // タイムアップのお知らせ：止める操作（閉じる・次の試合へ・タイマーをタップ・リセット）をするまで繰り返す
+  const ALARM_INTERVAL = 1000;
+  function startAlarm() {
+    stopAlarm();
+    requestWakeLock(); // 鳴っている間に画面が消えると音も止まるので、画面を消さない
+    const ring = () => {
+      beep();
+      if (navigator.vibrate) navigator.vibrate([150, 80, 150, 80, 150]);
+    };
+    ring();
+    alarmId = setInterval(ring, ALARM_INTERVAL);
+  }
+  function stopAlarm() {
+    if (alarmId) { clearInterval(alarmId); alarmId = null; }
+    if (navigator.vibrate) navigator.vibrate(0);
+  }
+
+  // タイムアップの音（ピピピッ 1回分）。iPhoneは最初のタップで音を出せる状態にしておく必要がある
   function unlockAudio() {
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -362,20 +378,18 @@
     try {
       if (audioCtx.state === 'suspended') audioCtx.resume();
       const now = audioCtx.currentTime;
-      for (let set = 0; set < 3; set++) {
-        for (let i = 0; i < 3; i++) {
-          const at = now + set * 0.9 + i * 0.16;
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.type = 'square';
-          osc.frequency.value = 1760;
-          gain.gain.setValueAtTime(0.0001, at);
-          gain.gain.exponentialRampToValueAtTime(0.35, at + 0.01);
-          gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.11);
-          osc.connect(gain).connect(audioCtx.destination);
-          osc.start(at);
-          osc.stop(at + 0.12);
-        }
+      for (let i = 0; i < 3; i++) {
+        const at = now + i * 0.16;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'square';
+        osc.frequency.value = 1760;
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(0.35, at + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.11);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(at);
+        osc.stop(at + 0.12);
       }
     } catch (e) { /* 音が出せなくても続行 */ }
   }
@@ -411,12 +425,23 @@
     renderTimer();
   });
 
-  $('upNext').addEventListener('click', () => { if (!goNext()) $('upModal').hidden = true; });
-  $('upClose').addEventListener('click', () => { $('upModal').hidden = true; });
+  $('upNext').addEventListener('click', () => {
+    if (goNext()) return; // 次の試合に進むとタイマーがリセットされ、音も止まる
+    // 人数不足などで進めなかったときも音は止める
+    $('upModal').hidden = true;
+    stopAlarm();
+    releaseWakeLock();
+  });
+  $('upClose').addEventListener('click', () => {
+    $('upModal').hidden = true;
+    stopAlarm();
+    releaseWakeLock();
+  });
 
   // 画面が消えた・アプリを切り替えた後に戻ってきたとき：残り時間を計算し直す
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !timerOn() || !state.timer) return;
+    if (alarmId) requestWakeLock(); // 鳴り続けている間は画面を消さない
     if (state.timer.status === 'run') {
       if (state.timer.endAt <= Date.now()) timeUp(true);
       else { requestWakeLock(); startTick(); renderTimer(); }
