@@ -17,6 +17,7 @@
    *   nextId: 次に追加する番号,
    *   players: [{ id, active, joinedAt, leftAt?, prevJoinedAt? }],
    *   rounds:  [{ courts: [{ top: [a,b], bottom: [c,d] }], rest: [...] }]   最後が表示中の試合
+   *   redo:   [round, ...]   「戻す」で取り消した試合（最後が直前に取り消したもの）。「次の試合」で復元する
    *   timerMin: 試合時間（分）。0 = タイマーなし
    *   timer: { status: 'idle'|'run'|'pause'|'up', endAt: 終了予定時刻(ms, 計測中のみ), remain: 残り(ms, 計測中以外) }
    * }
@@ -179,9 +180,27 @@
     renderTimer();
   }
 
+  // 「戻す」で取り消した試合が、今の参加者・コート数でもそのまま使えるか
+  function fitsNow(round) {
+    const act = activePlayers();
+    const ids = new Set(act.map((p) => p.id));
+    const inRound = [];
+    round.courts.forEach((c) => inRound.push(...c.top, ...c.bottom));
+    inRound.push(...round.rest);
+    return round.courts.length === S.usableCourts(act.length, state.courts)
+      && inRound.length === ids.size && inRound.every((id) => ids.has(id));
+  }
+
   function goNext() {
     if (courtShortage(activePlayers().length, state.courts)) return false;
-    const r = S.generateRound(state.players, state.rounds, state.courts);
+    let r;
+    const redo = state.redo || [];
+    if (redo.length && fitsNow(redo[redo.length - 1])) {
+      r = redo.pop(); // 「戻す」で取り消した試合をそのまま復元する
+    } else {
+      state.redo = []; // メンバーやコート数が変わって使えないときは捨てて、新しく組み合わせる
+      r = S.generateRound(state.players, state.rounds, state.courts);
+    }
     if (!r) return false;
     state.rounds.push(r);
     justAdded = null;
@@ -195,7 +214,9 @@
   // 1つ前に戻す：試合の結果だけを戻す（メンバーの変更はそのまま）
   $('undoBtn').addEventListener('click', () => {
     if (state.rounds.length <= 1) return;
-    state.rounds.pop();
+    // 取り消した試合は捨てずに取っておき、「次の試合」で同じ組み合わせを復元する
+    if (!state.redo) state.redo = [];
+    state.redo.push(state.rounds.pop());
     resetTimer();
     save();
     renderGame(true);
